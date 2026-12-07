@@ -14,21 +14,13 @@ declare global {
   }
 }
 
-let cashfreeInstance: ReturnType<NonNullable<typeof window.Cashfree>> | null = null;
+type CashfreeMode = 'sandbox' | 'production';
+const cashfreeInstances: Partial<Record<CashfreeMode, ReturnType<NonNullable<typeof window.Cashfree>>>> = {};
 
-export function getCashfreeInstance() {
-  if (typeof window === 'undefined') return null;
-
-  if (!cashfreeInstance) {
-    if (typeof window.Cashfree === 'function') {
-      const mode = ((import.meta.env.VITE_CASHFREE_MODE as string) || 'production').toLowerCase() as
-        | 'sandbox'
-        | 'production';
-      cashfreeInstance = window.Cashfree({ mode });
-    }
-  }
-
-  return cashfreeInstance;
+export function getCashfreeInstance(mode?: CashfreeMode) {
+  if (typeof window === 'undefined' || typeof window.Cashfree !== 'function') return null;
+  const activeMode = mode ?? (String(import.meta.env.VITE_CASHFREE_MODE).toLowerCase() === 'sandbox' ? 'sandbox' : 'production');
+  return cashfreeInstances[activeMode] ??= window.Cashfree({ mode: activeMode });
 }
 
 export type CheckoutOutcome =
@@ -37,13 +29,13 @@ export type CheckoutOutcome =
   | { type: 'REDIRECT' }
   | { type: 'FAILED'; message: string };
 
-export async function openCashfreeCheckout(paymentSessionId: string): Promise<CheckoutOutcome> {
-  const cf = getCashfreeInstance();
+export async function openCashfreeCheckout(paymentSessionId: string, mode?: CashfreeMode): Promise<CheckoutOutcome> {
+  const cf = getCashfreeInstance(mode);
 
   if (!cf) {
     // If the script is still loading, wait a brief moment and retry once
     await new Promise((resolve) => setTimeout(resolve, 600));
-    const retryCf = getCashfreeInstance();
+    const retryCf = getCashfreeInstance(mode);
     if (!retryCf) {
       return {
         type: 'FAILED',

@@ -1,17 +1,16 @@
 import React, { useState, useEffect } from 'react';
 import {
-  saveOnboardingStep,
+  registerDriverPin,
+  getDriverToken,
+  setDriverToken,
+  getDriverProfile,
   submitDriverDocuments,
-  getDriverStatusByPhone,
-  getDriverById,
   setStoredDriverPhone,
   setStoredDriverId,
   getStoredDriverPhone,
-  getStoredDriverId,
   createCashfreePaymentOrder,
   verifyCashfreePaymentOrder,
   getPublicFeeSettings,
-  type DriverData,
 } from '../api/client';
 import { openCashfreeCheckout } from '../services/cashfree';
 import {
@@ -86,6 +85,12 @@ const VEHICLE_OPTIONS: VehicleOption[] = [
     image: '/vehicles/truck.png',
   },
   {
+    id: 'dumper-truck',
+    name: 'Dumper Truck',
+    capacity: 'Bulk Material Transport',
+    image: '/vehicles/dumper-truck.png',
+  },
+  {
     id: 'car-commercial',
     name: 'Commercial Car',
     capacity: 'Up to 4 Passengers / 300 kg',
@@ -120,6 +125,16 @@ interface MockDoc {
   fileName?: string;
 }
 
+function RegistrationActions({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="fixed inset-x-0 bottom-0 z-40 border-t border-gray-200 bg-white px-5 pt-3 pb-[calc(1.2rem+env(safe-area-inset-bottom))] sm:px-8">
+      <div className="mx-auto flex w-full max-w-[620px] items-stretch gap-3">
+        {children}
+      </div>
+    </div>
+  );
+}
+
 export const RegisterPage: React.FC<RegisterPageProps> = ({
   initialVehicle = 'tata-ace',
   onNavigate,
@@ -131,7 +146,9 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
   const [vehicle, setVehicle] = useState<string>(initialVehicle);
   const [workPreference, setWorkPreference] = useState<WorkPreference | ''>('');
   const [name, setName] = useState<string>('');
-  const [phone, setPhone] = useState<string>('');
+  const [phone, setPhone] = useState<string>(() => getStoredDriverPhone() || '');
+  const [pin, setPin] = useState('');
+  const [confirmPin, setConfirmPin] = useState('');
 
   // Payment states
   const [, setFeeTxId] = useState<string>('');
@@ -188,7 +205,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
   }, [currentStep]);
 
   useEffect(() => {
-    if (currentStep !== 6) return;
+    if (currentStep !== 7) return;
     const messages = ['Fetching your details…', 'Verifying your documents…', 'Securing your information…', 'Finalising your application…'];
     let index = 0;
     setProcessingText(messages[0]);
@@ -196,18 +213,18 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
       index = Math.min(index + 1, messages.length - 1);
       setProcessingText(messages[index]);
     }, 900);
-    const nextTimer = window.setTimeout(() => setCurrentStep(7), 3600);
+    const nextTimer = window.setTimeout(() => setCurrentStep(8), 3600);
     return () => { window.clearInterval(messageTimer); window.clearTimeout(nextTimer); };
   }, [currentStep]);
 
   useEffect(() => {
-    if (currentStep !== 7) return;
-    const nextTimer = window.setTimeout(() => setCurrentStep(8), 2300);
+    if (currentStep !== 8) return;
+    const nextTimer = window.setTimeout(() => setCurrentStep(9), 2300);
     return () => window.clearTimeout(nextTimer);
   }, [currentStep]);
 
   useEffect(() => {
-    if (currentStep !== 8) return;
+    if (currentStep !== 9) return;
     const nextTimer = window.setTimeout(() => onNavigate('/profile'), 1800);
     return () => window.clearTimeout(nextTimer);
   }, [currentStep, onNavigate]);
@@ -223,61 +240,26 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
       }
     });
 
-    const savedPhone = getStoredDriverPhone();
-    const savedId = getStoredDriverId();
-
-    if (savedPhone) {
-      setPhone(savedPhone);
-      getDriverStatusByPhone(savedPhone).then((res) => {
-        if (res.success && res.found && res.driver) {
-          hydrateDriver(res.driver);
+    if (getDriverToken()) {
+      getDriverProfile().then((res) => {
+        if (!res.success || !res.driver) {
+          onNavigate('/login');
+          return;
         }
-      });
-    } else if (savedId) {
-      getDriverById(savedId).then((res) => {
-        if (res.success && res.found && res.driver) {
-          hydrateDriver(res.driver);
+        const driver = res.driver;
+        if (driver.status !== 'draft' || driver.documents_submitted) {
+          onNavigate('/profile');
+          return;
         }
-      });
+        setDriverId(driver.id);
+        setName(driver.name);
+        setPhone(driver.phone || '');
+        setVehicle(driver.vehicle_category);
+        setWorkPreference(driver.work_preference || '');
+        setCurrentStep(6);
+      }).catch(() => setErrorMsg('Could not load your application. Please refresh and try again.'));
     }
   }, []);
-
-  const hydrateDriver = (d: DriverData) => {
-    setDriverId(d.id);
-    if (d.name && d.name !== 'Applicant') setName(d.name);
-    if (d.phone) setPhone(d.phone);
-    if (d.vehicle_category) setVehicle(d.vehicle_category);
-    if (d.work_preference) setWorkPreference(d.work_preference);
-    if (d.fee_paid === 1) {
-      setFeePaid(true);
-      if (d.fee_tx_id) setFeeTxId(d.fee_tx_id);
-    }
-    if (d.subscription_paid === 1) {
-      setSubPaid(true);
-      if (d.subscription_tx_id) setSubTxId(d.subscription_tx_id);
-    }
-    if (d.documents_submitted === 1) {
-      setDocuments((prev) =>
-        prev.map((doc) => ({
-          ...doc,
-          status: 'verified',
-          fileName: `${doc.id}_verified.jpg`,
-        }))
-      );
-    }
-
-    if (d.status === 'under_review' || d.status === 'approved' || d.documents_submitted === 1) {
-      onNavigate('/profile');
-    } else if (d.phone && d.phone.length === 10) {
-      setCurrentStep(5);
-    } else if (d.name) {
-      setCurrentStep(4);
-    } else if (d.work_preference) {
-      setCurrentStep(3);
-    } else if (d.vehicle_category) {
-      setCurrentStep(2);
-    }
-  };
 
   const handlePhoneChange = (raw: string) => {
     let digits = raw.replace(/\D/g, '');
@@ -319,51 +301,43 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
   };
 
   // Step 4: Phone
-  const handleStep4Phone = async (e: React.FormEvent) => {
+  const handleStep4Phone = (e: React.FormEvent) => {
     e.preventDefault();
-    setErrorMsg('');
-    let cleanPhone = phone.trim().replace(/\D/g, '');
-    if (cleanPhone.startsWith('91') && cleanPhone.length > 10) {
-      cleanPhone = cleanPhone.slice(2);
-    } else if (cleanPhone.startsWith('0') && cleanPhone.length > 10) {
-      cleanPhone = cleanPhone.slice(1);
-    }
-    cleanPhone = cleanPhone.slice(-10);
-
-    if (!cleanPhone || cleanPhone.length !== 10) {
+    if (!/^\d{10}$/.test(phone)) {
       setErrorMsg('Please enter a valid 10-digit mobile number.');
       return;
     }
+    setErrorMsg('');
+    setCurrentStep(5);
+  };
 
+  const handleCreatePin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (loading) return;
+    if (!/^\d{6}$/.test(pin) || pin !== confirmPin) {
+      setErrorMsg('Enter a six-digit PIN and confirm it.');
+      return;
+    }
     setLoading(true);
+    setErrorMsg('');
     try {
-      const res = await saveOnboardingStep({
-        driverId: driverId || undefined,
-        phone: cleanPhone,
-        name: name.trim(),
-        vehicle_category: vehicle,
-        work_preference: workPreference || undefined,
-        step: 4,
+      const result = await registerDriverPin({
+        phone, pin, name: name.trim(), vehicle_category: vehicle, work_preference: workPreference,
       });
-
-      if (res.success && res.driver) {
-        setDriverId(res.driver.id);
-        setStoredDriverId(res.driver.id);
-        setStoredDriverPhone(cleanPhone);
-
-        if (res.driver.status === 'under_review' || res.driver.status === 'approved' || res.driver.documents_submitted === 1) {
-          onNavigate('/profile');
-          return;
-        }
+      if (!result.success || !result.token || !result.driverId) {
+        setErrorMsg(result.message || 'Could not create your account. Please try again.');
+        return;
       }
-
-      setStoredDriverPhone(cleanPhone);
-      localStorage.setItem('smart_driver_profile_name', name.trim());
-      localStorage.setItem('smart_driver_profile_vehicle', vehicle);
-      setCurrentStep(5);
+      setDriverToken(result.token);
+      setStoredDriverPhone(phone);
+      setStoredDriverId(result.driverId);
+      setDriverId(result.driverId);
+      setPin('');
+      setConfirmPin('');
+      window.history.replaceState(window.history.state, '', '/register?resume=1');
+      setCurrentStep(6);
     } catch {
-      setStoredDriverPhone(cleanPhone);
-      setCurrentStep(5);
+      setErrorMsg('Could not reach the registration service. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -502,91 +476,37 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
     setErrorMsg('');
     setLoading(true);
     try {
-      const cleanPhone = phone.trim().replace(/\D/g, '').slice(-10);
-      await submitDriverDocuments(driverId || undefined, cleanPhone);
-      setCurrentStep(6);
+      const result = await submitDriverDocuments();
+      if (result.success) setCurrentStep(7);
+      else setErrorMsg(result.message || 'Could not submit your documents. Please try again.');
     } catch {
-      setCurrentStep(6);
+      setErrorMsg('Could not submit your documents. Please try again.');
     } finally {
       setLoading(false);
-    }
-  };
-
-  const handleStartFresh = () => {
-    if (window.confirm('Start a fresh application? Unsaved details will be cleared.')) {
-      localStorage.removeItem('smart_driver_phone');
-      localStorage.removeItem('smart_driver_id');
-      setDriverId(null);
-      setName('');
-      setPhone('');
-      setVehicle('tata-ace');
-      setWorkPreference('');
-      setFeePaid(false);
-      setFeeTxId('');
-      setSubPaid(false);
-      setSubTxId('');
-      setDocuments((prev) => prev.map((d) => ({ ...d, status: 'pending', fileName: undefined })));
-      setCurrentStep(1);
     }
   };
 
   const selectedVehicleObj =
     VEHICLE_OPTIONS.find((v) => v.id === vehicle) || VEHICLE_OPTIONS[0];
 
-  const stepTitles = [
-    'Vehicle Type',
-    'Work Preference',
-    'Personal Name',
-    'Phone Verification',
-    'Required Documents',
-  ];
-
   return (
-    <div className="min-h-screen bg-[#F6F8FB] text-[#0F172A] font-sans flex flex-col justify-between">
-      {/* Top Navbar */}
-      <header className="bg-white border-b border-gray-200/90 sticky top-0 z-40 backdrop-blur-md">
-        <div className="max-w-[1140px] w-full mx-auto px-6 h-18 md:h-20 flex items-center justify-between">
-          <button
-            type="button"
-            onClick={() => onNavigate('/')}
-            className="flex items-center gap-2 cursor-pointer border-none bg-transparent"
-          >
-            <img src="/logo2.png" alt="Smart Driver" className="h-10 sm:h-11 md:h-12 w-auto object-contain" />
-          </button>
-
-          <div className="flex items-center gap-5">
-            <button
-              type="button"
-              onClick={() => onNavigate('/login')}
-              className="text-[1.35rem] font-bold text-gray-700 hover:text-[#0445DA] flex items-center gap-1.5 cursor-pointer bg-transparent border-none transition-colors"
-            >
-              <span>Login</span>
-            </button>
-
-            {driverId && currentStep <= 5 && (
-              <button
-                type="button"
-                onClick={handleStartFresh}
-                className="text-[1.25rem] text-gray-400 hover:text-gray-700 font-medium cursor-pointer bg-transparent border-none"
-              >
-                Reset
+    <div className={`min-h-screen bg-[#F6F8FB] text-[#0F172A] font-sans flex flex-col justify-between ${currentStep <= 6 || currentStep === 9 ? 'pb-[calc(8rem+env(safe-area-inset-bottom))]' : ''}`}>
+      {/* Main Container - Desktop Friendly Spacing */}
+      <main className={`flex-1 w-full max-w-[1140px] mx-auto px-5 sm:px-8 py-6 md:py-10 flex flex-col ${currentStep > 6 ? 'justify-center' : 'justify-start'}`}>
+        {currentStep <= 6 && (
+          <div className="mb-3 w-full max-w-[620px] self-center">
+            <div className="mb-2 grid grid-cols-[1fr_auto_1fr] items-center gap-2 text-[1.25rem] font-semibold">
+              <button type="button" onClick={() => onNavigate('/auth')} aria-label="Go back to the driver portal" className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 justify-self-start text-[1.35rem] font-bold text-[#0445DA] hover:underline">
+                <ArrowLeftIcon size={14} aria-hidden="true" />
+                Go back
               </button>
-            )}
-          </div>
-        </div>
-
-        {/* Uber Segmented Progress Bar */}
-        {currentStep <= 5 && (
-          <div className="w-full bg-gray-50 border-t border-gray-100">
-            <div className="max-w-[1140px] mx-auto px-6 py-2.5 flex items-center justify-between text-[1.25rem] text-gray-500 font-semibold">
-              <span className="uppercase tracking-wider text-gray-950 font-bold">
-                Step {currentStep} of 5
+              <span className="text-center font-bold uppercase tracking-wider text-gray-950">
+                Step {currentStep} of 6
               </span>
-              <span className="text-gray-700 font-bold">{stepTitles[currentStep - 1]}</span>
             </div>
-            <div className="max-w-[1140px] mx-auto px-6 pb-2.5">
+            <div className="w-full">
               <div className="w-full bg-gray-200 h-2 rounded-full overflow-hidden flex gap-1.5">
-                {[1, 2, 3, 4, 5].map((s) => (
+                {[1, 2, 3, 4, 5, 6].map((s) => (
                   <div
                     key={s}
                     className={`h-full flex-1 rounded-full transition-all duration-300 ${
@@ -598,12 +518,8 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
             </div>
           </div>
         )}
-      </header>
-
-      {/* Main Container - Desktop Friendly Spacing */}
-      <main className="flex-1 w-full max-w-[1140px] mx-auto px-5 sm:px-8 py-8 md:py-10 flex flex-col justify-center">
         {errorMsg && (
-          <div className="max-w-[700px] mx-auto w-full mb-6 p-4 rounded-2xl bg-red-50 border border-red-200 text-red-700 text-[1.35rem] flex items-center gap-3 animate-fade-in">
+          <div role="alert" className="max-w-[700px] mx-auto w-full mb-6 p-4 rounded-2xl bg-red-50 border border-red-200 text-red-700 text-[1.35rem] flex items-center gap-3 animate-fade-in">
             <AlertTriangleIcon size={18} className="shrink-0 text-red-600" />
             <span className="font-medium">{errorMsg}</span>
           </div>
@@ -659,17 +575,17 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
               })}
             </div>
 
-            <div className="flex justify-end pt-4 md:pt-3 border-t border-gray-100">
+            <RegistrationActions>
               <button
                 type="button"
                 onClick={handleStep1Vehicle}
                 disabled={loading}
-                className="w-full sm:w-auto px-10 py-4.5 bg-[#0445DA] hover:bg-[#0336aa] text-white text-[1.6rem] font-extrabold rounded-2xl transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                className="w-full px-6 py-4.5 bg-[#0445DA] hover:bg-[#0336aa] text-white text-[1.6rem] font-extrabold rounded-2xl transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
               >
                 <span>Continue</span>
                 <ArrowRightIcon size={20} />
               </button>
-            </div>
+            </RegistrationActions>
           </div>
         )}
 
@@ -693,10 +609,10 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
                 );
               })}
             </div>
-            <div className="flex flex-col gap-3">
-              <button type="button" onClick={handleStep2WorkPreference} disabled={loading} className="w-full px-8 py-4.5 bg-[#0445DA] hover:bg-[#0336aa] text-white text-[1.6rem] font-extrabold rounded-2xl transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50">Continue <ArrowRightIcon size={20} /></button>
-              <button type="button" onClick={() => setCurrentStep(1)} className="w-full px-6 py-4 rounded-2xl border-2 border-gray-200 text-gray-700 hover:bg-gray-50 font-bold text-[1.5rem] transition-colors cursor-pointer flex items-center justify-center gap-2"><ArrowLeftIcon size={18} /> Back</button>
-            </div>
+            <RegistrationActions>
+              <button type="button" onClick={() => setCurrentStep(1)} className="shrink-0 px-3 sm:px-6 py-4 rounded-2xl border-2 border-gray-200 text-gray-700 hover:bg-gray-50 font-bold text-[1.5rem] transition-colors cursor-pointer flex items-center justify-center gap-2"><ArrowLeftIcon size={18} aria-hidden="true" /> <span>Previous step</span></button>
+              <button type="button" onClick={handleStep2WorkPreference} disabled={loading} className="flex-1 px-3 sm:px-8 py-4.5 bg-[#0445DA] hover:bg-[#0336aa] text-white text-[1.6rem] font-extrabold rounded-2xl transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50">Continue <ArrowRightIcon size={20} /></button>
+            </RegistrationActions>
           </div>
         )}
 
@@ -740,9 +656,10 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center gap-3">
+            <RegistrationActions>
               <button
                 type="button"
+                aria-label="Previous step"
                 onClick={() => setCurrentStep(2)}
                 className="px-6 py-4.5 rounded-2xl border-2 border-gray-200 text-gray-700 hover:bg-gray-50 font-bold text-[1.5rem] transition-colors cursor-pointer"
               >
@@ -757,7 +674,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
                 <span>Continue</span>
                 <ArrowRightIcon size={20} />
               </button>
-            </div>
+            </RegistrationActions>
           </form>
         )}
 
@@ -777,7 +694,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
                 Enter your mobile number
               </h1>
               <p className="text-[1.45rem] text-gray-500 mt-1">
-                This is your unique driver ID. You won&apos;t need any password to log in or check status.
+                You’ll use this mobile number and your account PIN to log in.
               </p>
             </div>
 
@@ -809,9 +726,10 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center gap-3">
+            <RegistrationActions>
               <button
                 type="button"
+                aria-label="Previous step"
                 onClick={() => setCurrentStep(3)}
                 className="px-6 py-4.5 rounded-2xl border-2 border-gray-200 text-gray-700 hover:bg-gray-50 font-bold text-[1.5rem] transition-colors cursor-pointer"
               >
@@ -826,7 +744,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
                 <span>Continue</span>
                 <ArrowRightIcon size={20} />
               </button>
-            </div>
+            </RegistrationActions>
           </form>
         )}
 
@@ -1085,9 +1003,36 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
         )}
 
         {/* ========================================================= */}
+        {currentStep === 5 && (
+          <form onSubmit={handleCreatePin} className="max-w-[620px] mx-auto w-full p-6 sm:p-10 md:p-12 space-y-5">
+            <h1 className="text-[2.6rem] sm:text-[3.4rem] font-black text-gray-950">Create your account PIN</h1>
+            <p className="text-[1.45rem] text-gray-500">Choose a six-digit PIN to use whenever you log in.</p>
+            <label className="block text-[1.35rem] font-bold text-gray-700">
+              Account PIN
+              <input type="password" inputMode="numeric" autoComplete="new-password" maxLength={6} required
+                value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}
+                className="mt-2 w-full rounded-2xl border-2 border-gray-200 bg-gray-50 px-5 py-4 text-[2rem] tracking-wider" />
+            </label>
+            <label className="block text-[1.35rem] font-bold text-gray-700">
+              Confirm PIN
+              <input type="password" inputMode="numeric" autoComplete="new-password" maxLength={6} required
+                value={confirmPin} onChange={(e) => setConfirmPin(e.target.value.replace(/\D/g, ''))}
+                className="mt-2 w-full rounded-2xl border-2 border-gray-200 bg-gray-50 px-5 py-4 text-[2rem] tracking-wider" />
+            </label>
+            <RegistrationActions>
+              <button type="button" disabled={loading} onClick={() => { setErrorMsg(''); setCurrentStep(4); }}
+                className="rounded-2xl border-2 border-gray-200 px-6 py-4 font-bold text-[1.5rem]">Back</button>
+              <button type="submit" disabled={loading || pin.length !== 6 || confirmPin.length !== 6}
+                className="flex-1 rounded-2xl bg-[#0445DA] px-6 py-4 font-bold text-white text-[1.6rem] disabled:opacity-50">
+                {loading ? 'Creating account…' : 'Continue'}
+              </button>
+            </RegistrationActions>
+          </form>
+        )}
+
         {/* STEP 7: DOCUMENTS (Desktop 2x2 Grid) */}
         {/* ========================================================= */}
-        {currentStep === 5 && (
+        {currentStep === 6 && (
           <div className="max-w-[1040px] mx-auto w-full  p-6 sm:p-10 md:p-12">
             <div className="mb-8 md:mb-10">
               <span className="text-[1.25rem] font-bold uppercase tracking-wider text-[#0445DA] block mb-1">
@@ -1169,30 +1114,22 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
               ))}
             </div>
 
-            <div className="flex items-center justify-end gap-3 pt-4 border-t border-gray-100">
-              <button
-                type="button"
-                onClick={() => setCurrentStep(4)}
-                className="px-6 py-4.5 rounded-2xl border-2 border-gray-200 text-gray-700 hover:bg-gray-50 font-bold text-[1.5rem] transition-colors cursor-pointer"
-              >
-                <ArrowLeftIcon size={20} />
-              </button>
-
+            <RegistrationActions>
               <button
                 type="button"
                 onClick={handleStep7Submit}
                 disabled={loading}
-                className="px-10 py-4.5 bg-[#0445DA] hover:bg-[#0336aa] text-white text-[1.6rem] font-extrabold rounded-2xl transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                className="w-full px-5 py-4.5 bg-[#0445DA] hover:bg-[#0336aa] text-white text-[1.6rem] font-extrabold rounded-2xl transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
               >
-                <ShieldCheckIcon size={20} />
+                <ShieldCheckIcon size={20} className="shrink-0" aria-hidden="true" />
                 <span>Submit for Final Review</span>
                 <ArrowRightIcon size={20} />
               </button>
-            </div>
+            </RegistrationActions>
           </div>
         )}
 
-        {currentStep === 6 && (
+        {currentStep === 7 && (
           <div className="max-w-[560px] mx-auto w-full p-8 sm:p-12 text-center animate-fade-in">
             <div className="w-20 h-20 mx-auto mb-7 rounded-full border-8 border-blue-100 border-t-[#0445DA] animate-spin" />
             <p className="text-[1.25rem] font-bold uppercase tracking-[0.18em] text-[#0445DA] mb-2">Please wait</p>
@@ -1202,7 +1139,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
           </div>
         )}
 
-        {currentStep === 7 && (
+        {currentStep === 8 && (
           <div className="max-w-[560px] mx-auto w-full p-8 sm:p-12 text-center animate-fade-in">
             <div className="w-24 h-24 mx-auto mb-7 rounded-2xl bg-neutral-100 flex items-center justify-center animate-pulse">
               <UserIcon size={32} aria-hidden="true" />
@@ -1212,35 +1149,37 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
           </div>
         )}
 
-        {currentStep === 8 && (
-          <div className="max-w-[540px] mx-auto w-full p-8 sm:p-12 text-center animate-fade-in my-6">
-            {/* Animated Green Tick */}
-            <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-emerald-50 border-4 border-emerald-100 flex items-center justify-center mx-auto mb-6 shadow-sm animate-scale-pop">
-              <div className="w-16 h-16 sm:w-18 sm:h-18 rounded-full bg-emerald-500 text-white flex items-center justify-center shadow-md">
-                <CheckIcon size={38} className="stroke-[3]" />
+        {currentStep === 9 && (
+          <>
+            <div className="max-w-[540px] mx-auto w-full p-8 sm:p-12 text-center animate-fade-in my-6">
+              {/* Animated Green Tick */}
+              <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-emerald-50 border-4 border-emerald-100 flex items-center justify-center mx-auto mb-6 shadow-sm animate-scale-pop">
+                <div className="w-16 h-16 sm:w-18 sm:h-18 rounded-full bg-emerald-500 text-white flex items-center justify-center shadow-md">
+                  <CheckIcon size={38} className="stroke-[3]" />
+                </div>
               </div>
-            </div>
 
-            {/* Success Heading & Subtitle */}
-            <h1 className="text-[2.8rem] sm:text-[3.4rem] font-black text-gray-950 tracking-tight leading-tight mb-2">
-              Congratulations, {name.split(' ')[0]}!
-            </h1>
-            <p className="text-[1.5rem] text-gray-500 max-w-sm mx-auto mb-8 leading-relaxed">
-              Your Smart Driver account is ready. Taking you to your profile now…
-            </p>
-
-            <div className="flex flex-col items-center gap-4">
-              <button
-                type="button"
-                onClick={() => onNavigate('/profile')}
-                className="w-full py-4.5 bg-[#0445DA] hover:bg-[#0336aa] text-white text-[1.65rem] font-extrabold rounded-2xl transition-all shadow-md hover:shadow-lg flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <span>Open My Profile</span>
-                <ArrowRightIcon size={20} />
-              </button>
+              {/* Success Heading & Subtitle */}
+              <h1 className="text-[2.8rem] sm:text-[3.4rem] font-black text-gray-950 tracking-tight leading-tight mb-2">
+                Congratulations, {name.split(' ')[0]}!
+              </h1>
+              <p className="text-[1.5rem] text-gray-500 max-w-sm mx-auto mb-8 leading-relaxed">
+                Your Smart Driver account is ready. Taking you to your profile now…
+              </p>
 
             </div>
-          </div>
+            <RegistrationActions>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('/profile')}
+                  className="w-full py-4.5 bg-[#0445DA] hover:bg-[#0336aa] text-white text-[1.65rem] font-extrabold rounded-2xl transition-all shadow-md hover:shadow-lg flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <span>Open My Profile</span>
+                  <ArrowRightIcon size={20} />
+                </button>
+
+            </RegistrationActions>
+          </>
         )}
       </main>
 

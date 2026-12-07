@@ -1,19 +1,19 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { XIcon, MenuIcon, ChevronRightIcon, ArrowRightIcon } from './Icons';
-import { LoanApplicationModal } from './LoanApplicationModal';
 
 interface HeaderProps {
   onOpenRegister: () => void;
   onOpenStatus: () => void;
+  onOpenFinance: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
   onOpenRegister,
   onOpenStatus,
+  onOpenFinance,
 }) => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const [isLoanModalOpen, setIsLoanModalOpen] = useState(false);
 
   useEffect(() => {
     if (isMobileMenuOpen) {
@@ -87,7 +87,7 @@ export const Header: React.FC<HeaderProps> = ({
             {/* Primary CTA */}
             <button
               type="button"
-              onClick={() => setIsLoanModalOpen(true)}
+              onClick={onOpenFinance}
               className="px-4 py-2.5 rounded-xl border-2 border-[#0445DA] text-[#0445DA] text-[1.35rem] font-extrabold hover:bg-blue-50 transition-all cursor-pointer"
             >
               Apply for Vehicle 
@@ -107,7 +107,7 @@ export const Header: React.FC<HeaderProps> = ({
           <div className="flex md:hidden items-center gap-2">
             <button
               type="button"
-              onClick={() => setIsLoanModalOpen(true)}
+              onClick={onOpenFinance}
               className="px-3.5 py-2 rounded-xl bg-[#0445DA] text-white text-[1.2rem] font-extrabold hover:bg-[#0336aa] active:scale-[0.98] transition-all cursor-pointer shadow-sm"
             >
               Apply for Vehicle 
@@ -184,7 +184,7 @@ export const Header: React.FC<HeaderProps> = ({
                     type="button"
                     onClick={() => {
                       setIsMobileMenuOpen(false);
-                      setIsLoanModalOpen(true);
+                      onOpenFinance();
                     }}
                     className="w-full py-3.5 px-4 rounded-xl border-2 border-[#0445DA] text-[#0445DA] text-[1.45rem] font-extrabold text-center cursor-pointer flex items-center justify-center gap-2 mb-3"
                   >
@@ -266,7 +266,6 @@ export const Header: React.FC<HeaderProps> = ({
             document.body
           )}
       </header>
-      <LoanApplicationModal isOpen={isLoanModalOpen} onClose={() => setIsLoanModalOpen(false)} />
     </div>
   );
 };

@@ -23,6 +23,7 @@ export const HomePage: React.FC<HomePageProps> = ({
     <div className="min-h-screen bg-[#f4f6fa] text-[#1a1a1a] flex flex-col font-sans selection:bg-[#0445DA] selection:text-white">
       {/* Top Header with Navigation */}
       <Header
+        onOpenFinance={() => onNavigate('/vehicle-finance')}
         onOpenRegister={() => onNavigate('/register', 'tata-ace')}
         onOpenStatus={() => onNavigate('/login')}
       />

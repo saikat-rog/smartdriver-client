@@ -90,7 +90,7 @@ export const VideoSection: React.FC = () => {
   return (
     <section className="site-container my-10 md:my-16" aria-labelledby="video-section-title">
       <div className="mb-5 text-center">
-        <h2 id="video-section-title" className="text-[2.8rem] font-black tracking-tight text-gray-950 md:text-[3.6rem]">Smart Driver Reels</h2>
+        {/* <h2 id="video-section-title" className="text-[2.8rem] font-black tracking-tight text-gray-950 md:text-[3.6rem]">Smart Driver Reels</h2> */}
       </div>
       <div ref={track} onScroll={updateCenter} className="no-scrollbar relative flex snap-x snap-mandatory gap-4 overflow-x-auto overscroll-x-contain px-[calc((100%_-_var(--reel-width))/2)] pb-8 pt-4 [--reel-width:min(66vw,280px)]">
         {sources.map((source, index) => (

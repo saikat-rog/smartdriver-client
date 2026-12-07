@@ -33,3 +33,11 @@ If you are developing a production application, we recommend enabling type-aware
 ```
 
 See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+
+## Driver PIN setup
+
+Run the updated `smartdriver-server` alongside this client. Set `DRIVER_PIN_ENCRYPTION_KEY` on the server to a persistent, private 32-byte key encoded as 64 hexadecimal characters. You can generate a key with `openssl rand -hex 32`. Keep the same key across restarts and back it up securely so the server can still read existing PINs. PIN sessions require a strong `JWT_SECRET` of at least 32 characters. Admin PIN access also requires a custom `ADMIN_PASSWORD`.
+
+The client uses a fictional WhatsApp number for the **Forgot PIN?** demo. Set `VITE_SUPPORT_WHATSAPP_NUMBER` to your live support number with country code, then rebuild the client to route recovery requests there.
+
+In the admin panel, open a driver record and select **Show PIN**. For older accounts without a PIN, select **Issue PIN** and share it after verifying the driver’s identity. The server logs each issue and reveal.

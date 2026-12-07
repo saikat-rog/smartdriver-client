@@ -66,6 +66,63 @@ export interface LoanApplication {
   phone: string;
   vehicle_name: string;
   created_at: string;
+  lender?: string;
+  city?: string;
+  monthly_income?: number | null;
+  state_code?: string | null;
+  monthly_income_range?: string | null;
+  loan_amount?: number;
+  tenure_months?: number;
+  order_id?: string | null;
+  payment_status?: string;
+  payment_amount?: number | null;
+  payment_time?: string | null;
+  checkout_mode?: 'production' | 'sandbox' | null;
+}
+
+export interface VehiclePurchaseDeposit {
+  id: number;
+  vehicle_name: string;
+  lender: string;
+  name: string;
+  phone: string;
+  city: string;
+  state_code: string | null;
+  monthly_income: number | null;
+  monthly_income_range: string | null;
+  loan_amount: number;
+  tenure_months: number;
+  down_payment: number;
+  order_status: string | null;
+  has_order: boolean;
+  checkout_mode: 'production' | 'sandbox';
+}
+
+export async function requestVehicleFinance(path: string, payload?: object, method: 'GET' | 'POST' | 'PATCH' = 'POST') {
+  const token = getDriverToken();
+  if (!token) throw new Error('Log in to continue with vehicle finance.');
+  const base = import.meta.env.DEV ? '/api' : API_BASE;
+  const response = await fetch(`${base}/vehicle-finance${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: payload ? JSON.stringify(payload) : undefined,
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!response.headers.get('content-type')?.includes('application/json')) {
+    throw new Error('Vehicle finance is unavailable on this server.');
+  }
+  const result = await parseJsonResponse<{
+    success: boolean;
+    message?: string;
+    application_id?: number;
+    deposit?: VehiclePurchaseDeposit | null;
+    checkout_mode?: 'production' | 'sandbox';
+    payment_session_id?: string;
+    order_status?: string;
+    is_paid?: boolean;
+  }>(response);
+  if (!response.ok || !result.success) throw new Error(result.message || 'Vehicle finance is unavailable.');
+  return result;
 }
 
 const LOCAL_LOAN_APPS_KEY = 'smart_driver_loan_applications_v1';
@@ -105,39 +162,34 @@ export async function submitLoanApplication(payload: Omit<LoanApplication, 'id' 
   return { success: true, application };
 }
 
-export async function getAdminLoanApplications() {
+export async function getAdminLoanApplications(): Promise<{ success: boolean; applications: LoanApplication[] }> {
   const token = getAdminToken();
-  let serverApplications: LoanApplication[] = [];
-
-  if (token && !token.startsWith('mock_')) {
-    try {
-      const response = await resilientFetch('/admin/loan-applications', {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const data = await parseJsonResponse<any>(response);
-      if (response.ok && data.success) serverApplications = data.applications || [];
-    } catch {
-      // The local mirror below remains available.
+  if (!token || token.startsWith('mock_')) return { success: true, applications: [] };
+  try {
+    const response = await resilientFetch('/admin/loan-applications', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const data = await parseJsonResponse<{ success: boolean; applications?: LoanApplication[] }>(response);
+    if (response.ok && data.success) {
+      return { success: true, applications: (data.applications || []).filter((item) => item.payment_status === 'PAID') };
     }
+  } catch {
+    return { success: false, applications: [] };
   }
-
-  const merged = new Map<string, LoanApplication>();
-  [...serverApplications, ...getLocalLoanApplications()].forEach((application) => {
-    merged.set(String(application.id), application);
-  });
-  return { success: true, applications: Array.from(merged.values()) };
+  return { success: false, applications: [] };
 }
 
 // Token storage helpers
 export function getDriverToken(): string | null {
-  return localStorage.getItem('smart_driver_token');
+  return sessionStorage.getItem('smart_driver_pin_session');
 }
 
 export function setDriverToken(token: string) {
-  localStorage.setItem('smart_driver_token', token);
+  sessionStorage.setItem('smart_driver_pin_session', token);
 }
 
 export function removeDriverToken() {
+  sessionStorage.removeItem('smart_driver_pin_session');
   localStorage.removeItem('smart_driver_token');
 }
 
@@ -447,45 +499,14 @@ export async function getDriverById(id: number): Promise<{
   return { success: false, found: false, message: 'Driver not found' };
 }
 
-export async function submitDriverDocuments(driverId?: number, phone?: string): Promise<{
-  success: boolean;
-  message?: string;
-  driver?: DriverData;
-}> {
-  const cleanPhone = phone ? phone.trim().replace(/\D/g, '').slice(-10) : undefined;
-  const targetId = driverId || getStoredDriverId() || Date.now();
-
-  // Update local storage mirror
-  const local = cleanPhone ? findLocalAppByPhone(cleanPhone) : findLocalAppById(targetId);
-  if (local) {
-    local.documents_submitted = 1;
-    local.documents_submitted_at = new Date().toISOString();
-    local.status = 'under_review';
-    local.current_step = 6;
-    saveLocalApp(local);
-  }
-
-  try {
-    const res = await resilientFetch('/driver/submit-documents', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ driverId: targetId, phone: cleanPhone }),
-    });
-    const data = await res.json();
-    if (data.success && data.driver) {
-      saveLocalApp(data.driver);
-      return data;
-    }
-  } catch (e) {
-    console.warn('Submit documents offline, stored locally:', e);
-  }
-
-  const updatedLocal = cleanPhone ? findLocalAppByPhone(cleanPhone) : findLocalAppById(targetId);
-  return {
-    success: true,
-    message: 'Documents recorded. Application is under review.',
-    driver: updatedLocal || undefined,
-  };
+export async function submitDriverDocuments(): Promise<{ success: boolean; message?: string }> {
+  const token = getDriverToken();
+  if (!token) return { success: false, message: 'Log in with your PIN to submit documents.' };
+  const res = await resilientFetch('/driver/submit-documents', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return res.json();
 }
 
 export async function checkPhoneRegistered(phone: string): Promise<{ success: boolean; exists?: boolean; message?: string; driver?: any }> {
@@ -507,20 +528,63 @@ export async function registerDriver(formData: FormData) {
   return res.json();
 }
 
-export async function loginDriver(phone: string, password: string) {
-  const res = await fetch(`${API_BASE}/auth/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ phone, password }),
-  });
-  return res.json();
+interface DriverPinSessionResponse {
+  success: boolean;
+  message?: string;
+  token?: string;
+  driverId?: number;
+  needsDocuments?: boolean;
+}
+
+async function requestDriverPinSession(
+  action: 'register-pin' | 'login',
+  payload: object,
+): Promise<DriverPinSessionResponse> {
+  // Use Vite's local proxy in development and the configured server in production.
+  // Sending the request once avoids retrying a registration that may have committed.
+  const base = import.meta.env.DEV ? '/api' : API_BASE;
+  const timeout = AbortSignal.timeout(10_000);
+  try {
+    const response = await fetch(`${base}/auth/${action}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: timeout,
+    });
+
+    if (response.status === 404 || !response.headers.get('content-type')?.includes('application/json')) {
+      return { success: false, message: 'PIN sign-in and registration are unavailable on this server.' };
+    }
+    return await response.json();
+  } catch {
+    if (timeout.aborted) {
+      return { success: false, message: action === 'register-pin'
+        ? 'The server took too long to respond. Try logging in with your PIN before continuing registration.'
+        : 'The server took too long to respond. Please try again.' };
+    }
+    return { success: false, message: 'Could not reach the PIN service. Please try again.' };
+  }
+}
+
+export function registerDriverPin(details: {
+  phone: string;
+  pin: string;
+  name: string;
+  vehicle_category: string;
+  work_preference: string;
+}): Promise<DriverPinSessionResponse> {
+  return requestDriverPinSession('register-pin', details);
+}
+
+export function loginDriver(phone: string, pin: string): Promise<DriverPinSessionResponse> {
+  return requestDriverPinSession('login', { phone, pin });
 }
 
 export async function getDriverProfile(): Promise<{ success: boolean; driver?: DriverData; documents?: DriverDocument[]; message?: string }> {
   const token = getDriverToken();
   if (!token) return { success: false, message: 'Not logged in' };
 
-  const res = await fetch(`${API_BASE}/driver/me`, {
+  const res = await resilientFetch('/driver/me', {
     headers: {
       Authorization: `Bearer ${token}`,
     },
@@ -705,6 +769,24 @@ export async function getAdminApplications(
     count: merged.length,
     applications: merged,
   };
+}
+
+export async function accessAdminDriverPin(id: number, issue = false): Promise<{
+  success: boolean;
+  pin?: string;
+  needsPin?: boolean;
+  message?: string;
+}> {
+  const token = getAdminToken();
+  if (!token || token.startsWith('mock_')) {
+    return { success: false, message: 'Sign in to the server as an admin to access driver PINs.' };
+  }
+  const res = await resilientFetch(`/admin/applications/${id}/pin`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ issue }),
+  });
+  return res.json();
 }
 
 export async function getAdminApplicationDetail(id: number) {

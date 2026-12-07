@@ -49,6 +49,10 @@ export const INDIAN_STATES: StateInfo[] = [
   { name: 'Puducherry', code: 'PY', lat: 11.9416, lng: 79.8083, capital: 'Puducherry' },
 ];
 
+export function getIndianStateName(code?: string | null): string | undefined {
+  return INDIAN_STATES.find((state) => state.code === code)?.name;
+}
+
 const STATE_ALIASES: Record<string, string> = {
   pb: 'Punjab',
   punjab: 'Punjab',

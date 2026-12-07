@@ -1,6 +1,9 @@
 import React, { useState, useEffect } from 'react';
+import { getIndianStateName } from '../utils/stateDetection';
+import { formatMonthlyIncome } from '../data/financeIncome';
 import {
   ADMIN_SESSION_EXPIRED,
+  accessAdminDriverPin,
   loginAdmin,
   getAdminStats,
   getAdminApplications,
@@ -43,7 +46,7 @@ interface AdminPageProps {
 
 const dashboardTabs = [
   { id: 'applications', label: 'Driver Applications' },
-  { id: 'loans', label: ' Applications' },
+  { id: 'loans', label: 'Finance Applications' },
   { id: 'fees', label: 'Fee Settings' },
   { id: 'content', label: 'Website Content' },
 ] as const;
@@ -56,6 +59,46 @@ function isExpiredAdminToken(token: string): boolean {
   } catch {
     return true;
   }
+}
+
+function DriverPinControl({ driverId }: { driverId: number }) {
+  const [pin, setPin] = useState('');
+  const [needsPin, setNeedsPin] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  const accessPin = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const result = await accessAdminDriverPin(driverId, needsPin);
+      if (result.success) {
+        setPin(result.pin || '');
+        setNeedsPin(Boolean(result.needsPin));
+      } else {
+        setError(result.message || 'Could not access the account PIN.');
+      }
+    } catch {
+      setError('Could not access the account PIN.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="border-t border-gray-100 pt-3">
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-gray-500">Account PIN</span>
+        {pin && <span className="font-mono font-bold tracking-wider">{pin}</span>}
+        <button type="button" disabled={loading} className="font-bold text-[#0445DA] hover:underline disabled:opacity-50"
+          onClick={() => { if (pin) setPin(''); else void accessPin(); }}>
+          {loading ? 'Loading…' : pin ? 'Hide PIN' : needsPin ? 'Issue PIN' : 'Show PIN'}
+        </button>
+      </div>
+      {needsPin && <p className="mt-2 text-gray-500">This driver signed up before PINs were introduced.</p>}
+      {error && <p role="alert" className="mt-2 text-red-700">{error}</p>}
+    </div>
+  );
 }
 
 export const AdminPage: React.FC<AdminPageProps> = ({ onNavigate }) => {
@@ -402,6 +445,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({ onNavigate }) => {
         return '2-Wheeler Bike';
       case 'tata-407':
         return 'Tata 407 Truck';
+      case 'dumper-truck':
+        return 'Dumper Truck';
       case 'ev-cargo':
         return 'EV Cargo 3W';
       default:
@@ -457,52 +502,20 @@ export const AdminPage: React.FC<AdminPageProps> = ({ onNavigate }) => {
 
   return (
     <div className="min-h-screen bg-[#F6F8FB] text-[#0F172A] font-sans flex flex-col justify-between">
-      {/* Uber Fleet / Admin Navbar */}
-      <header className="bg-[#0F172A] text-white border-b border-gray-800 sticky top-0 z-50 shadow-md">
-        <div className="max-w-[1600px] w-full mx-auto px-4 sm:px-6 lg:px-8 h-18 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <a
-              href="/"
-              onClick={(e) => {
-                e.preventDefault();
-                onNavigate('/');
-              }}
-              className="inline-flex items-center gap-2 group"
-            >
-              <img
-                src="/logo2.png"
-                alt="Smart Driver"
-                className="h-8 w-auto brightness-0 invert object-contain transition-opacity group-hover:opacity-90"
-              />
-            </a>
-            <span className="inline-block bg-[#F2C94C] text-gray-950 text-[1.1rem] font-black uppercase px-2.5 py-0.5 rounded-full tracking-wider shadow-xs">
-              FLEET OPS
-            </span>
-          </div>
-
-          <div className="flex items-center gap-3">
-            {isAdminLoggedIn && (
-              <button
-                type="button"
-                onClick={handleAdminLogout}
-                className="px-4 py-2 rounded-xl bg-red-600/90 hover:bg-red-600 text-white text-[1.3rem] font-bold transition-all shadow-xs cursor-pointer"
-              >
-                Sign Out
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => onNavigate('/')}
-              className="px-4 py-2 rounded-xl border border-gray-700 text-gray-300 text-[1.3rem] font-semibold hover:bg-gray-800 hover:text-white transition-all cursor-pointer"
-            >
-              ← Back to Site
-            </button>
-          </div>
-        </div>
-      </header>
-
       {/* Main Container */}
       <main className="flex-1 max-w-[1600px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <div className="mb-5 flex flex-wrap justify-end gap-3">
+          <button type="button" onClick={() => onNavigate('/')}
+            className="cursor-pointer rounded-xl border border-gray-300 px-4 py-2 text-[1.3rem] font-semibold hover:bg-gray-100">
+            Back to Site
+          </button>
+          {isAdminLoggedIn && (
+            <button type="button" onClick={handleAdminLogout}
+              className="cursor-pointer rounded-xl bg-red-700 px-4 py-2 text-[1.3rem] font-bold text-white hover:bg-red-800">
+              Sign Out
+            </button>
+          )}
+        </div>
         {(sessionExpired || errorMsg || successMsg) && (
           <div className={`fixed inset-x-4 top-4 z-[10001] flex items-start gap-3 rounded-xl border p-4 text-[1.4rem] shadow-lg sm:left-auto sm:right-6 sm:w-[380px] ${errorMsg ? 'border-red-200 bg-red-50 text-red-800' : 'border-green-200 bg-green-50 text-green-800'}`}>
             {errorMsg ? <AlertTriangleIcon size={19} className="shrink-0" /> : <CheckCircleFilledIcon size={19} className="shrink-0" />}
@@ -677,6 +690,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({ onNavigate }) => {
                   <span className="text-gray-500">Registered At:</span>
                   <span className="text-gray-700">{selectedApp.created_at || 'Just now'}</span>
                 </div>
+                <DriverPinControl key={selectedApp.id} driverId={selectedApp.id} />
               </div>
 
               <div className="p-6 rounded-2xl border border-gray-200 bg-white space-y-3 text-[1.35rem]">
@@ -973,31 +987,48 @@ export const AdminPage: React.FC<AdminPageProps> = ({ onNavigate }) => {
             <section className="overflow-hidden rounded-2xl border border-blue-200/80 bg-white shadow-[0_2px_12px_rgba(0,0,0,0.03)]">
               <div className="flex flex-col gap-2 border-b border-blue-100 bg-blue-50/60 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <h3 className="text-[1.8rem] font-black text-gray-950">Vehicle  Applications</h3>
-                  <p className="text-[1.25rem] text-gray-500">Enquiries submitted from the Apply Vehicle Finance option in the website header.</p>
+                  <h3 className="text-[1.8rem] font-black text-gray-950">Vehicle Finance Applications</h3>
+                  <p className="text-[1.25rem] text-gray-500">Only applications with a confirmed booking payment appear here.</p>
                 </div>
                 <span className="w-fit rounded-full bg-[#0445DA] px-3 py-1 text-[1.2rem] font-extrabold text-white">
                   {loanApplications.length} {loanApplications.length === 1 ? 'application' : 'applications'}
                 </span>
               </div>
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[720px] border-collapse text-left">
+                <table className="w-full min-w-[1080px] border-collapse text-left">
                   <thead>
                     <tr className="border-b border-gray-200 bg-gray-50 text-[1.15rem] font-extrabold uppercase tracking-wider text-gray-500">
                       <th className="px-5 py-3.5">Applicant</th>
                       <th className="px-5 py-3.5">Phone Number</th>
                       <th className="px-5 py-3.5">Vehicle Requested</th>
+                      <th className="px-5 py-3.5">Loan details</th>
+                      <th className="px-5 py-3.5">Booking payment</th>
                       <th className="px-5 py-3.5">Submitted</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100 text-[1.35rem]">
                     {loanApplications.length === 0 ? (
-                      <tr><td colSpan={4} className="px-5 py-10 text-center text-gray-400">No vehicle loan applications have been submitted yet.</td></tr>
+                      <tr><td colSpan={6} className="px-5 py-10 text-center text-gray-400">No paid vehicle bookings yet.</td></tr>
                     ) : loanApplications.map((application) => (
                       <tr key={application.id} className="hover:bg-blue-50/40">
                         <td className="px-5 py-4 font-bold text-gray-950">{application.name}</td>
-                        <td className="px-5 py-4 font-mono font-bold text-gray-800">+91 {application.phone}</td>
+                        <td className="px-5 py-4 font-mono font-bold text-gray-800">
+                          <a className="text-[#0445DA] underline" href={`tel:+91${application.phone}`}>+91 {application.phone}</a>
+                        </td>
                         <td className="px-5 py-4 font-semibold text-gray-800">{application.vehicle_name}</td>
+                        <td className="px-5 py-4 text-gray-700">
+                          {application.lender || '—'}
+                          {(application.state_code || application.city) && <div>{getIndianStateName(application.state_code) ?? application.city}</div>}
+                          {application.loan_amount !== undefined && <div>₹{application.loan_amount.toLocaleString('en-IN')} · {application.tenure_months} months</div>}
+                          {(application.monthly_income_range || application.monthly_income != null) && (
+                            <div>Monthly income {formatMonthlyIncome(application.monthly_income_range, application.monthly_income)}</div>
+                          )}
+                        </td>
+                        <td className="px-5 py-4 text-gray-700">
+                          <span className="font-semibold">{application.checkout_mode === 'sandbox' ? 'Paid (sandbox)' : 'Booking paid'}</span>
+                          {application.payment_amount != null && <div>₹{application.payment_amount.toLocaleString('en-IN')}</div>}
+                          {application.order_id && <div className="break-all text-[1.1rem]">{application.order_id}</div>}
+                        </td>
                         <td className="px-5 py-4 text-gray-500">{new Date(application.created_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</td>
                       </tr>
                     ))}

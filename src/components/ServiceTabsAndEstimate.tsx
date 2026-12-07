@@ -121,8 +121,8 @@ export const ServiceTabsAndEstimate: React.FC<ServiceTabsAndEstimateProps> = ({
           </div>
 
           {/* Vehicle cards and registration CTA */}
-          <div className="lg:grid lg:grid-cols-9 lg:gap-4 lg:items-start">
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-8 gap-2.5 sm:gap-3 md:gap-4 items-start lg:col-span-8 min-w-0">
+          <div className="lg:grid lg:grid-cols-10 lg:gap-4 lg:items-start">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-9 gap-2.5 sm:gap-3 md:gap-4 items-start lg:col-span-9 min-w-0">
               {[
               {
                 id: 'tata-ace',
@@ -143,6 +143,11 @@ export const ServiceTabsAndEstimate: React.FC<ServiceTabsAndEstimateProps> = ({
                 id: 'packers-movers',
                 title: 'Heavy Truck',
                 image: '/vehicles/truck.png',
+              },
+              {
+                id: 'dumper-truck',
+                title: 'Dumper Truck',
+                image: '/vehicles/dumper-truck.png',
               },
               {
                 id: 'car-commercial',

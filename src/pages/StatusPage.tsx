@@ -2,32 +2,52 @@ import React, { useState, useEffect } from 'react';
 import {
   getStoredDriverPhone,
   setStoredDriverPhone,
+  setStoredDriverId,
+  setDriverToken,
+  loginDriver,
 } from '../api/client';
 import {
   AlertTriangleIcon,
   ArrowRightIcon,
-  CheckIcon,
 } from '../components/Icons';
 
 interface StatusPageProps {
   onNavigate: (path: string) => void;
-  onSignIn: (phone: string) => void;
+  onSignIn: (needsDocuments: boolean) => void;
 }
 
+const supportNumber = String(import.meta.env.VITE_SUPPORT_WHATSAPP_NUMBER || '').trim().replace(/^\+/, '');
+const whatsappNumber = /^[1-9]\d{7,14}$/.test(supportNumber) ? supportNumber : '12025550123';
+const recoveryUrl = `https://wa.me/${whatsappNumber}?text=${encodeURIComponent('I forgot my PIN.')}`;
+const signInMessages = ['PIN verified.', 'Getting your account ready…', 'Almost there…'];
+const messageDuration = 1_000;
+
 export const StatusPage: React.FC<StatusPageProps> = ({ onNavigate, onSignIn }) => {
-  const [phoneInput, setPhoneInput] = useState<string>('');
+  const [phoneInput, setPhoneInput] = useState(() => (getStoredDriverPhone() || '').replace(/\D/g, '').slice(-10));
+  const [pin, setPin] = useState('');
+  const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string>('');
+  const [destination, setDestination] = useState<'dashboard' | 'application' | null>(null);
+  const [messageIndex, setMessageIndex] = useState(0);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
-    const savedPhone = getStoredDriverPhone();
-    if (savedPhone) {
-      const clean = savedPhone.replace(/\D/g, '').slice(-10);
-      if (clean.length === 10) {
-        setPhoneInput(clean);
-      }
-    }
   }, []);
+
+  useEffect(() => {
+    if (!destination) return;
+    const messages = signInMessages.slice(1).map((_, index) =>
+      window.setTimeout(() => setMessageIndex(index + 1), (index + 1) * messageDuration),
+    );
+    const redirect = window.setTimeout(
+      () => onSignIn(destination === 'application'),
+      signInMessages.length * messageDuration,
+    );
+    return () => {
+      messages.forEach((timer) => window.clearTimeout(timer));
+      window.clearTimeout(redirect);
+    };
+  }, [destination, onSignIn]);
 
   const handlePhoneInputChange = (raw: string) => {
     let digits = raw.replace(/\D/g, '');
@@ -40,42 +60,44 @@ export const StatusPage: React.FC<StatusPageProps> = ({ onNavigate, onSignIn }) 
     if (errorMsg) setErrorMsg('');
   };
 
-  const handleSearchSubmit = (e: React.FormEvent) => {
+  const handleSearchSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    let cleanPhone = phoneInput.trim().replace(/\D/g, '');
-    if (cleanPhone.startsWith('91') && cleanPhone.length > 10) {
-      cleanPhone = cleanPhone.slice(2);
-    } else if (cleanPhone.startsWith('0') && cleanPhone.length > 10) {
-      cleanPhone = cleanPhone.slice(1);
+    if (loading || destination || !/^\d{10}$/.test(phoneInput) || !/^\d{6}$/.test(pin)) return;
+    setLoading(true);
+    setErrorMsg('');
+    try {
+      const result = await loginDriver(phoneInput, pin);
+      if (!result.success || !result.token || !result.driverId) {
+        setErrorMsg(result.message || 'Could not sign in. Please try again.');
+        return;
+      }
+      setStoredDriverPhone(phoneInput);
+      setStoredDriverId(result.driverId);
+      setDriverToken(result.token);
+      setPin('');
+      setDestination(result.needsDocuments ? 'application' : 'dashboard');
+    } catch {
+      setErrorMsg('Could not reach the sign-in service. Please try again.');
+    } finally {
+      setLoading(false);
     }
-    cleanPhone = cleanPhone.slice(-10);
-
-    if (!cleanPhone || cleanPhone.length !== 10) {
-      setErrorMsg('Please enter a valid 10-digit mobile number.');
-      return;
-    }
-
-    setStoredDriverPhone(cleanPhone);
-    onSignIn(cleanPhone);
   };
 
   return (
     <div className="min-h-screen bg-[#F6F8FB] text-[#0F172A] font-sans flex flex-col justify-between">
-      {/* Top Navbar */}
-      <header className="bg-white border-b border-gray-200/90 sticky top-0 z-40 backdrop-blur-md">
-        <div className="max-w-[1140px] w-full mx-auto px-6 h-18 md:h-20 flex items-center justify-between">
-          <button
-            type="button"
-            onClick={() => onNavigate('/')}
-            className="flex items-center gap-2 cursor-pointer border-none bg-transparent"
-          >
-            <img src="/logo2.png" alt="Smart Driver" className="h-10 sm:h-11 md:h-12 w-auto object-contain" />
-          </button>
+      {destination && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/50 px-5">
+          <div role="status" aria-atomic="true" className="w-full max-w-[400px] rounded-3xl bg-white p-8 text-center shadow-xl sm:p-10">
+            <span aria-hidden="true" className="mx-auto mb-5 block size-14 rounded-full border-4 border-blue-100 border-t-[#0445DA] motion-safe:animate-spin" />
+            <p className="text-[2.1rem] font-bold text-gray-950">
+              {destination === 'application' ? 'Taking you to your application' : 'Taking you to the dashboard'}
+            </p>
+            <p className="mt-2 text-[1.45rem] text-gray-600">{signInMessages[messageIndex]}</p>
+          </div>
         </div>
-      </header>
-
+      )}
       {/* Main Content - Centered Lookup Experience */}
-      <main className="flex-1 max-w-[1140px] w-full mx-auto px-5 sm:px-8 py-10 md:py-16 flex flex-col items-center justify-center">
+      <main inert={Boolean(destination)} className="flex-1 max-w-[1140px] w-full mx-auto px-5 sm:px-8 py-10 md:py-16 flex flex-col items-center justify-center">
         {/* Lookup Box (Uber Minimalist Style) */}
         <div className=" p-8 sm:p-12 w-full max-w-[620px] mx-auto animate-fade-in">
           <div className="mb-8 text-center">
@@ -86,13 +108,13 @@ export const StatusPage: React.FC<StatusPageProps> = ({ onNavigate, onSignIn }) 
               Login to your account
             </h1>
             <p className="text-[1.45rem] text-gray-500 mt-2 max-w-md mx-auto">
-              Enter your mobile number to open your Smart Driver profile. No password or OTP is required.
+              Enter your mobile number and six-digit account PIN.
             </p>
           </div>
 
           <form onSubmit={handleSearchSubmit} className="space-y-5">
             <div>
-              <label className="block text-[1.35rem] font-bold text-gray-700 mb-2">
+              <label htmlFor="login-phone" className="block text-[1.35rem] font-bold text-gray-700 mb-2">
                 Mobile Number <span className="text-red-500">*</span>
               </label>
 
@@ -101,7 +123,9 @@ export const StatusPage: React.FC<StatusPageProps> = ({ onNavigate, onSignIn }) 
                   <span>+91</span>
                 </div>
                 <input
+                  id="login-phone"
                   type="tel"
+                  autoComplete="username"
                   autoFocus
                   maxLength={14}
                   value={phoneInput}
@@ -110,6 +134,24 @@ export const StatusPage: React.FC<StatusPageProps> = ({ onNavigate, onSignIn }) 
                   className="w-full px-5 py-4 text-[2rem] font-mono font-bold text-gray-950 tracking-wider outline-none bg-transparent"
                 />
               </div>
+            </div>
+
+            <div>
+              <label htmlFor="login-pin" className="block text-[1.35rem] font-bold text-gray-700 mb-2">Account PIN</label>
+              <input
+                id="login-pin"
+                type="password"
+                inputMode="numeric"
+                autoComplete="current-password"
+                maxLength={6}
+                required
+                value={pin}
+                onChange={(e) => { setPin(e.target.value.replace(/\D/g, '')); setErrorMsg(''); }}
+                className="w-full px-5 py-4 text-[2rem] font-mono tracking-wider bg-gray-50 border-2 border-gray-200 rounded-2xl focus:border-[#0445DA] outline-none"
+              />
+              <a href={recoveryUrl} className="inline-block mt-3 text-[1.35rem] font-semibold text-[#0445DA] hover:underline">
+                Forgot PIN?
+              </a>
             </div>
 
             {errorMsg && (
@@ -121,35 +163,14 @@ export const StatusPage: React.FC<StatusPageProps> = ({ onNavigate, onSignIn }) 
 
             <button
               type="submit"
-              disabled={phoneInput.length !== 10}
+              disabled={loading || phoneInput.length !== 10 || pin.length !== 6}
               className="w-full py-4.5 bg-[#0445DA] hover:bg-[#0336aa] text-white text-[1.65rem] font-extrabold rounded-2xl transition-all shadow-md hover:shadow-lg flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
             >
-              <span>Login</span>
+              <span>{loading ? 'Signing in…' : 'Login'}</span>
               <ArrowRightIcon size={20} />
             </button>
           </form>
 
-          {/* Value Props Strip */}
-          <div className="mt-8 pt-6 border-t border-gray-100 space-y-2.5 text-[1.3rem] text-gray-600">
-            <div className="flex items-center gap-2.5">
-              <div className="w-5 h-5 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
-                <CheckIcon size={12} />
-              </div>
-              <span><strong>Password-free login:</strong> No password or OTP required</span>
-            </div>
-            <div className="flex items-center gap-2.5">
-              <div className="w-5 h-5 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center shrink-0">
-                <CheckIcon size={12} />
-              </div>
-              <span><strong>Instant access:</strong> Open your driver profile immediately</span>
-            </div>
-            <div className="flex items-center gap-2.5">
-              <div className="w-5 h-5 rounded-full bg-purple-100 text-purple-700 flex items-center justify-center shrink-0">
-                <CheckIcon size={12} />
-              </div>
-              <span><strong>Wallet ready:</strong> Recharge with a fixed wallet pack</span>
-            </div>
-          </div>
         </div>
 
         {/* Quick Help Card */}

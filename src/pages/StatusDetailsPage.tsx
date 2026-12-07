@@ -99,6 +99,8 @@ export const StatusDetailsPage: React.FC<StatusDetailsPageProps> = ({ onNavigate
         return '2 Wheeler Bike Express';
       case 'tata-407':
         return 'Tata 407 Heavy Truck';
+      case 'dumper-truck':
+        return 'Dumper Truck';
       case 'ev-cargo':
         return 'Electric Cargo 3W';
       case 'car-commercial':
@@ -128,6 +130,8 @@ export const StatusDetailsPage: React.FC<StatusDetailsPageProps> = ({ onNavigate
         return '/vehicles/bike.png';
       case 'tata-407':
         return '/vehicles/truck.png';
+      case 'dumper-truck':
+        return '/vehicles/dumper-truck.png';
       case 'travel-car':
         return '/vehicles/travel-car.jpg';
       case 'car-commercial':
@@ -146,21 +150,6 @@ export const StatusDetailsPage: React.FC<StatusDetailsPageProps> = ({ onNavigate
 
   return (
     <div className="min-h-screen bg-[#F6F8FB] text-[#0F172A] font-sans flex flex-col justify-between">
-      {/* Top Navbar */}
-      <header className="bg-white border-b border-gray-200/90 sticky top-0 z-40 backdrop-blur-md">
-        <div className="max-w-[1140px] w-full mx-auto px-6 h-18 md:h-20 flex items-center justify-between">
-          <div className="flex items-center gap-4">
-            <button
-              type="button"
-              onClick={() => onNavigate('/')}
-              className="flex items-center gap-2 cursor-pointer border-none bg-transparent"
-            >
-              <img src="/logo2.png" alt="Smart Driver" className="h-10 sm:h-11 md:h-12 w-auto object-contain" />
-            </button>
-          </div>
-        </div>
-      </header>
-
       {/* Main Content */}
       <main className="flex-1 max-w-[1140px] w-full mx-auto px-5 sm:px-8 py-8 md:py-14">
         {/* Loading State */}
